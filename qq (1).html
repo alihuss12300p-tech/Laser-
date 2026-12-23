@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>ليزر الحارة</title>
+<meta name="claude:search" content="لعبة ليزر تاق بكاميرا الجوال. كل لاعب يلبس لون ويصوّب على لون خصمه، أو يتدرب على أهداف طائرة. AR laser tag.">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#111;color:#fff;font-family:system-ui,sans-serif;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+div,button{text-shadow:0 1px 3px #000}
+#hud{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:14px;right:14px;display:flex;justify-content:space-between;font-weight:700}
+#aim{position:fixed;left:50%;top:50%;width:56px;height:56px;margin:-30px;border:2px solid #fff;border-radius:50%;text-align:center;line-height:54px;font-size:26px}
+#dot{position:fixed;width:56px;height:56px;margin:-28px;font-size:44px;text-align:center}
+button{font:700 18px system-ui,sans-serif;color:#fff;border:0;border-radius:14px;padding:14px 20px;background:#e4572e}
+#fire{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(30px + env(safe-area-inset-bottom,0px));width:110px;height:110px;border-radius:50%}
+#menu{position:fixed;inset:0;background:#102a36;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:14px}
+#cols button{width:56px;height:56px;margin:4px;border:3px solid transparent}
+#cols button.on{border-color:#fff}
+#flash{position:fixed;inset:0;pointer-events:none;opacity:0}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<div id="hud"><span id="hp"></span><span id="info"></span><span id="score"></span></div>
+<div id="aim">+</div><div id="dot"></div><div id="flash"></div>
+<button id="fire">إطلاق</button>
+<div id="menu"><h1>ليزر الحارة</h1>
+<div>اختر لونك، والبس شي بنفس اللون (تيشيرت فاقع).<br>صوّب على لون خصمك واضغط إطلاق.<br>العبوا بمكان آمن وانتبهوا لخطواتكم.</div>
+<div id="cols"></div>
+<div><button id="host">أنشئ غرفة</button> أو <input id="code" inputmode="numeric" maxlength="4" placeholder="الرمز" style="width:80px;font-size:20px;text-align:center"> <button id="join">ادخل</button></div><div id="net">للعب الجماعي: سوّ غرفة أو ادخل برمز، ثم افتح الكاميرا.</div><button id="go">افتح الكاميرا</button><div id="msg"></div></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),num=v=>Number(v)||0;
+const COL=[['#e11d2e',0],['#19b84a',130],['#1e6bff',220],['#ff2fc0',318]];
+let my=0,room=null,hp=100,score=0,ammo=0,playing=false,myId='',dmg={},ko={},seen={},foes=[],last=0;
+COL.forEach((c,i)=>{const b=document.createElement('button');b.style.background=c[0];b.onclick=()=>{my=i;[...$('cols').children].forEach((x,j)=>x.className=j===i?'on':'')};$('cols').append(b)});
+$('cols').children[0].className='on';
+let peer=null;const say=t=>$('net').textContent=t;
+function makeRoom(all,me,send){room={peers:()=>Object.entries(all()).map(([id,p])=>({peer:id,sameTab:id===me,kind:'viewer',presence:p})),presence:async p=>send(p)}}
+function begin(){if(typeof Peer==='undefined'){say('ما تحمّلت خدمة الاتصال، حدّث الصفحة.');return false}if(peer)peer.destroy();room=null;seen={};dmg={};ko={};hp=100;return true}
+$('host').onclick=()=>{if(!begin())return;const code=String(Math.floor(1000+Math.random()*9000)),me='harah-'+code,all={},conns=[];say('جاري إنشاء الغرفة…');
+peer=new Peer(me);peer.on('error',()=>say('ما انعملت الغرفة، اضغط مرة ثانية.'));
+peer.on('open',()=>{say('رمز الغرفة: '+code+' (عطه أخوياك، ولا تطلع من الصفحة)');all[me]={};
+makeRoom(()=>all,me,p=>{all[me]=p;conns.forEach(c=>c.open&&c.send(all))})});
+peer.on('connection',c=>{conns.push(c);c.on('data',d=>all[c.peer]=d||{});c.on('close',()=>{delete all[c.peer];conns.splice(conns.indexOf(c),1)})})};
+$('join').onclick=()=>{const code=$('code').value.trim();if(!/^\d{4}$/.test(code))return say('اكتب الرمز أربع أرقام إنجليزية.');if(!begin())return;say('جاري الدخول…');
+peer=new Peer();peer.on('error',()=>say('ما قدرت أدخل، تأكد من الرمز والنت.'));
+peer.on('open',me=>{const c=peer.connect('harah-'+code);let all={};
+c.on('open',()=>{say('دخلت الغرفة ✅ افتح الكاميرا');makeRoom(()=>all,me,p=>c.open&&c.send(p))});
+c.on('data',d=>all=d||{});c.on('close',()=>{all={};say('انقطع الاتصال بالغرفة.')})})};
+$('go').onclick=async()=>{try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});$('v').srcObject=s;await $('v').play();playing=true;$('menu').style.display='none'}
+catch(e){$('msg').textContent='الكاميرا ما فتحت. افتح الرابط في متصفح الجوال (Chrome أو Safari) مو داخل تطبيق Claude، واسمح بالكاميرا.'}};
+function flash(c){const f=$('flash');f.style.background=c;f.style.opacity=.45;setTimeout(()=>f.style.opacity=0,90)}
+const cv=document.createElement('canvas');cv.width=cv.height=24;const cx=cv.getContext('2d',{willReadFrequently:true});
+function centerMatch(hue){const v=$('v'),s=Math.min(v.videoWidth,v.videoHeight)*.12;if(!s)return 0;
+cx.drawImage(v,(v.videoWidth-s)/2,(v.videoHeight-s)/2,s,s,0,0,24,24);const d=cx.getImageData(0,0,24,24).data;let n=0;
+for(let i=0;i<d.length;i+=4){const r=d[i],g=d[i+1],b=d[i+2],mx=Math.max(r,g,b),df=mx-Math.min(r,g,b);if(mx<60||df/mx<.5)continue;
+let h=mx===r?(g-b)/df:mx===g?2+(b-r)/df:4+(r-g)/df;h=(h*60+360)%360;const gap=Math.abs(h-hue);if(Math.min(gap,360-gap)<22)n++}
+return n/576}
+let tx=50,ty=40;const newTarget=()=>{tx=15+Math.random()*70;ty=20+Math.random()*50};
+$('fire').onpointerdown=()=>{if(!playing||Date.now()-last<400)return;last=Date.now();flash('#ffe066');if(navigator.vibrate)navigator.vibrate(30);
+if(!foes.length){const d=Math.hypot((tx-50)/100*innerWidth,(ty-50)/100*innerHeight);if(d<45){score++;newTarget()}return}
+for(const f of foes){if(centerMatch(COL[f.c][1])>.25){dmg[f.id]=(dmg[f.id]||0)+20;flash('#2ecc71');break}}};
+setInterval(()=>{if(room){const list=room.peers();const me=list.find(p=>p.sameTab);if(me)myId=me.peer;foes=[];score=foes.length?score:score;let kills=0;
+for(const p of list){if(p.sameTab||p.kind!=='viewer'||!p.presence.on)continue;const q=p.presence;foes.push({id:p.peer,c:COL[num(q.c)]?num(q.c):0});
+const t=num(q.d&&q.d[myId]);if(seen[p.peer]!==undefined&&playing&&t>seen[p.peer]){hp-=t-seen[p.peer];flash('#e11d2e');if(navigator.vibrate)navigator.vibrate(200);if(hp<=0){ko[p.peer]=(ko[p.peer]||0)+1;hp=100}}
+seen[p.peer]=t;kills+=num(q.ko&&q.ko[myId])}
+if(foes.length)score=kills;
+room.presence({on:playing,c:my,d:dmg,ko}).catch(()=>{})}
+$('hp').textContent='❤️ '+hp;$('info').textContent=foes.length?'خصوم: '+foes.length:'تدريب';$('score').textContent='🎯 '+score;
+const dot=$('dot');dot.textContent=playing&&!foes.length?'🛸':'';dot.style.left=tx+'%';dot.style.top=ty+'%'},150);
+setInterval(()=>{if(!foes.length)newTarget()},2500);
+</script>
+</body>
+</html>
